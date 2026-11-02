@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { validateApiAuth, createErrorResponse, createSuccessResponse } from '@/lib/auth';
 import { getDatabase, WatchlistItem } from '@/lib/db';
 import { getDetails } from '@/lib/tmdb/service';
+import { fetchBackdropsForItems } from '@/lib/tmdb/logo-fetcher';
 import type { Content } from '@/lib/tmdb/types';
 import { z } from 'zod';
 
@@ -78,7 +79,17 @@ export async function GET(request: NextRequest) {
       .filter((result): result is PromiseFulfilledResult<Content> => result.status === 'fulfilled')
       .map((result) => result.value);
 
-    return createSuccessResponse(hydratedWatchlist);
+    // Same English backdrops with the title logo that the home page rows use.
+    const logoBackdrops = await fetchBackdropsForItems(
+      hydratedWatchlist.map((item) => ({ id: item.id, mediaType: item.type }))
+    );
+
+    return createSuccessResponse(
+      hydratedWatchlist.map((item, index) => ({
+        ...item,
+        logoBackdropPath: logoBackdrops[index],
+      }))
+    );
   } catch (error) {
     console.error('Error fetching watchlist:', error);
     return createErrorResponse(

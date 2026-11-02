@@ -43,6 +43,7 @@ function PlayerContent() {
     percent: number;
     meta: Partial<ContinueWatchingItem>;
   } | null>(null);
+  const detailsRef = useRef<Record<string, Promise<any>>>({});
   const { settings } = usePlayerSettings();
 
   const id = searchParams.get('id');
@@ -200,6 +201,25 @@ function PlayerContent() {
     }
   }, [isLoading, settings.quality]);
 
+  // Progress fires constantly, so only look each title up once. Failures are
+  // forgotten so the next tick can retry.
+  const fetchContentDetails = (mediaType: 'movie' | 'tv', tmdbId: number) => {
+    const key = `${mediaType}-${tmdbId}`;
+    if (!detailsRef.current[key]) {
+      detailsRef.current[key] = fetch(`/api/content/${tmdbId}?type=${mediaType}`)
+        .then((response) => {
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          return response.json();
+        })
+        .catch((error) => {
+          delete detailsRef.current[key];
+          console.error('Failed to fetch content details:', error);
+          return null;
+        });
+    }
+    return detailsRef.current[key];
+  };
+
   const saveContinueWatching = async (data: VidriftProgressData) => {
     try {
       const stored = localStorage.getItem('cinrift_continue_watching');
@@ -221,32 +241,16 @@ function PlayerContent() {
         return;
       }
 
-      // Fetch title data from TMDB
-      let contentData: any = null;
-      try {
-        const tmdbUrl = data.mediaType === 'movie' 
-          ? `https://api.themoviedb.org/3/movie/${data.tmdbId}`
-          : `https://api.themoviedb.org/3/tv/${data.tmdbId}`;
-        
-        const response = await fetch(`${tmdbUrl}?api_key=${process.env.NEXT_PUBLIC_TMDB_API_KEY || ''}`);
-        if (response.ok) {
-          contentData = await response.json();
-        }
-      } catch (error) {
-        console.error('Failed to fetch TMDB data:', error);
-      }
+      // Fetch title data through our API (the browser can't always reach TMDB)
+      const contentData = await fetchContentDetails(data.mediaType, data.tmdbId);
 
-      const titleFromData = contentData?.title || contentData?.name || title || 'Unknown';
-      const poster = contentData?.poster_path
-        ? `https://image.tmdb.org/t/p/w500${contentData.poster_path}`
-        : undefined;
+      const titleFromData = contentData?.title || title || 'Unknown';
+      const poster = contentData?.posterPath || undefined;
       // Fall back to the poster, then to an empty string. Never use an external
       // placeholder host — next/image only allows hosts from remotePatterns.
-      const backdrop = contentData?.backdrop_path
-        ? `https://image.tmdb.org/t/p/w780${contentData.backdrop_path}`
-        : poster ?? '';
-      const year = contentData?.release_date?.split('-')[0] || contentData?.first_air_date?.split('-')[0];
-      const rating = contentData?.vote_average;
+      const backdrop = contentData?.backdropPath || poster || '';
+      const year = contentData?.releaseDate?.split('-')[0];
+      const rating = contentData?.voteAverage;
 
       // Add new entry
       const newItem: ContinueWatchingItem = {
@@ -340,9 +344,10 @@ function PlayerContent() {
           currentTime: Math.floor(safeCurrent),
           duration: Math.floor(duration),
           percentageWatched: Math.min(100, Math.max(0, Math.round(percent))),
-          title: meta.title,
-          posterPath: meta.poster ?? null,
-          backdropPath: meta.backdrop ?? null,
+          // Only send what we know, so a failed lookup can't wipe saved metadata.
+          ...(meta.title && meta.title !== 'Unknown' ? { title: meta.title } : {}),
+          ...(meta.poster ? { posterPath: meta.poster } : {}),
+          ...(meta.backdrop ? { backdropPath: meta.backdrop } : {}),
           year: meta.year,
           ...(Number.isFinite(rating) ? { rating } : {}),
         }),

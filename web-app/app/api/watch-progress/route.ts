@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { validateApiAuth, createErrorResponse, createSuccessResponse } from '@/lib/auth';
 import { getDatabase, WatchProgress } from '@/lib/db';
+import { fetchWatchMetadata } from '@/lib/tmdb/watch-metadata';
 import { z } from 'zod';
 
 // Watch history is per-session and must always reflect the latest write so it
@@ -33,6 +34,10 @@ const updateWatchProgressSchema = z.object({
   year: z.string().optional(),
   rating: z.number().optional(),
 });
+
+function isMissingMetadata(item: WatchProgress) {
+  return !item.title || item.title === 'Unknown' || !item.backdropPath;
+}
 
 /**
  * GET /api/watch-progress?profileId={profileId}
@@ -68,7 +73,32 @@ export async function GET(request: NextRequest) {
       .sort({ lastWatchedAt: -1 })
       .toArray();
 
-    return createSuccessResponse(continueWatchingItems, 200, NO_STORE);
+    // Rows can be saved without a title or artwork when the player's lookup
+    // fails, so repair them here and store the result for every device.
+    const repairedItems = await Promise.all(
+      continueWatchingItems.map(async (item) => {
+        if (!isMissingMetadata(item)) return item;
+
+        try {
+          const metadata = await fetchWatchMetadata(item.contentId, item.contentType);
+          const repairs: Partial<WatchProgress> = {
+            title: !item.title || item.title === 'Unknown' ? metadata.title : item.title,
+            posterPath: item.posterPath || metadata.posterPath,
+            backdropPath: item.backdropPath || metadata.backdropPath,
+            ...((item.year || metadata.year) && { year: item.year || metadata.year }),
+            ...((item.rating ?? metadata.rating) !== undefined && { rating: item.rating ?? metadata.rating }),
+          };
+
+          await watchHistoryCollection.updateOne({ _id: item._id }, { $set: repairs });
+          return { ...item, ...repairs };
+        } catch (repairError) {
+          console.error(`Failed to repair watch progress for ${item.contentId}:`, repairError);
+          return item;
+        }
+      })
+    );
+
+    return createSuccessResponse(repairedItems, 200, NO_STORE);
   } catch (error) {
     console.error('Error fetching watch progress:', error);
     return createErrorResponse(

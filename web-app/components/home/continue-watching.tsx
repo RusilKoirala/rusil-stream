@@ -36,7 +36,50 @@ interface WatchProgressDoc {
 }
 
 function dedupeKey(item: { id: number; mediaType: string; season?: number; episode?: number }) {
+  if (item.mediaType === 'movie') return `${item.id}-movie`;
   return `${item.id}-${item.mediaType}-${item.season ?? ''}-${item.episode ?? ''}`;
+}
+
+function hasTitle(item: ContinueWatchingItem) {
+  return Boolean(item.title) && item.title !== 'Unknown';
+}
+
+// Keep the newest progress, but never let it blank out metadata the other copy has.
+function mergeEntries(newer: ContinueWatchingItem, older: ContinueWatchingItem): ContinueWatchingItem {
+  return {
+    ...newer,
+    title: hasTitle(newer) ? newer.title : older.title,
+    poster: newer.poster || older.poster,
+    backdrop: newer.backdrop || older.backdrop,
+    year: newer.year || older.year,
+    rating: newer.rating ?? older.rating,
+  };
+}
+
+// Older entries were saved without a title or artwork, so look those up again.
+async function fillMissingMetadata(items: ContinueWatchingItem[]): Promise<ContinueWatchingItem[]> {
+  return Promise.all(
+    items.map(async (item) => {
+      if (hasTitle(item) && item.backdrop) return item;
+      try {
+        const response = await fetch(`/api/content/${item.id}?type=${item.mediaType}`);
+        if (!response.ok) return item;
+        const details = await response.json();
+        const poster = item.poster || safeImageUrl(details.posterPath);
+        return {
+          ...item,
+          title: hasTitle(item) ? item.title : details.title || item.title,
+          poster,
+          backdrop: item.backdrop || safeImageUrl(details.backdropPath) || poster || '',
+          year: item.year || details.releaseDate?.split('-')[0],
+          rating: item.rating ?? details.voteAverage,
+        };
+      } catch (error) {
+        console.error('Failed to fetch continue watching metadata:', error);
+        return item;
+      }
+    })
+  );
 }
 
 // next/image only allows hosts configured in remotePatterns; legacy cache entries
@@ -100,34 +143,46 @@ export function ContinueWatching() {
 
     // 2) Reconcile with the database (source of truth across devices).
     const profileId = localStorage.getItem('selectedProfileId');
-    if (!profileId) return;
 
     (async () => {
-      try {
-        // Always revalidate so a freshly signed-in device sees history saved elsewhere.
-        const response = await fetch(`/api/watch-progress?profileId=${profileId}`, { cache: 'no-store' });
-        if (!response.ok || cancelled) return;
+      let current: ContinueWatchingItem[] = cached;
 
-        const docs = (await response.json()) as WatchProgressDoc[];
-        const dbItems = Array.isArray(docs) ? docs.map(mapDocToItem) : [];
+      if (profileId) {
+        try {
+          // Always revalidate so a freshly signed-in device sees history saved elsewhere.
+          const response = await fetch(`/api/watch-progress?profileId=${profileId}`, { cache: 'no-store' });
+          if (cancelled) return;
 
-        // Merge DB + cache, preferring the most recently updated entry per title.
-        const merged = new Map<string, ContinueWatchingItem>();
-        for (const item of [...dbItems, ...cached]) {
-          const key = dedupeKey(item);
-          const existing = merged.get(key);
-          if (!existing || item.updatedAt > existing.updatedAt) merged.set(key, item);
+          if (response.ok) {
+            const docs = (await response.json()) as WatchProgressDoc[];
+            const dbItems = Array.isArray(docs) ? docs.map(mapDocToItem) : [];
+
+            // Merge DB + cache, preferring the most recently updated entry per title.
+            const merged = new Map<string, ContinueWatchingItem>();
+            for (const item of [...dbItems, ...cached]) {
+              const key = dedupeKey(item);
+              const existing = merged.get(key);
+              if (!existing) merged.set(key, item);
+              else if (item.updatedAt > existing.updatedAt) merged.set(key, mergeEntries(item, existing));
+              else merged.set(key, mergeEntries(existing, item));
+            }
+
+            current = [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20);
+            if (cancelled) return;
+
+            setItems(current);
+            // Refresh the local cache so offline/next-load stays fast.
+            localStorage.setItem('cinrift_continue_watching', JSON.stringify(current));
+          }
+        } catch (error) {
+          console.error('Failed to sync continue watching from DB:', error);
         }
-
-        const sorted = [...merged.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 20);
-        if (cancelled) return;
-
-        setItems(sorted);
-        // Refresh the local cache so offline/next-load stays fast.
-        localStorage.setItem('cinrift_continue_watching', JSON.stringify(sorted));
-      } catch (error) {
-        console.error('Failed to sync continue watching from DB:', error);
       }
+
+      const filled = await fillMissingMetadata(current);
+      if (cancelled) return;
+      setItems(filled);
+      localStorage.setItem('cinrift_continue_watching', JSON.stringify(filled));
     })();
 
     return () => {
