@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
+import { afterSignIn } from '@/lib/auth/after-sign-in';
 import { hasClerkClientConfig } from '@/lib/auth/clerk-config';
 import { Sparkles, Shield, Zap } from 'lucide-react';
 
@@ -129,6 +130,7 @@ const clerkAppearance = {
 
 export default function SignUpPage() {
   const [mounted, setMounted] = useState(false);
+  const [destination] = useState(afterSignIn);
   useEffect(() => setMounted(true), []);
 
   const hasAuth = hasClerkClientConfig();
@@ -233,8 +235,8 @@ export default function SignUpPage() {
                 routing="path"
                 path="/sign-up"
                 signInUrl="/sign-in"
-                fallbackRedirectUrl="/"
-                forceRedirectUrl="/"
+                fallbackRedirectUrl={destination}
+                forceRedirectUrl={destination}
                 appearance={clerkAppearance}
               />
             ) : (

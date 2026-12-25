@@ -5,6 +5,7 @@ import Link from 'next/link';
 import Image from 'next/image';
 import { useEffect, useState } from 'react';
 import { BrandLogo } from '@/components/ui/brand-logo';
+import { afterSignIn } from '@/lib/auth/after-sign-in';
 
 // 100% verified active TMDB posters (all return HTTP 200)
 const MOSAIC_POSTERS = [
@@ -71,6 +72,7 @@ function PosterMosaic() {
 
 export default function SignInPage() {
   const [mounted, setMounted] = useState(false);
+  const [destination] = useState(afterSignIn);
   useEffect(() => setMounted(true), []);
 
   return (
@@ -157,8 +159,8 @@ export default function SignInPage() {
               routing="path"
               path="/sign-in"
               signUpUrl="/sign-up"
-              fallbackRedirectUrl="/"
-              forceRedirectUrl="/"
+              fallbackRedirectUrl={destination}
+              forceRedirectUrl={destination}
               appearance={{
                 variables: {
                   colorPrimary: '#E50914',
