@@ -1,97 +1,39 @@
-This is a new [**React Native**](https://reactnative.dev) project, bootstrapped using [`@react-native-community/cli`](https://github.com/react-native-community/cli).
+# Rusil Stream for Android TV
 
-# Getting Started
+The TV app, written in Kotlin with Jetpack Compose. It runs on Android TV, Google TV and Android phones (Android 7 and up).
 
-> **Note**: Make sure you have completed the [Set Up Your Environment](https://reactnative.dev/docs/set-up-your-environment) guide before proceeding.
+## What it does
 
-## Step 1: Start Metro
+- **Sign in with a QR code.** Scan it with a phone, sign in on the website, and pick a profile on the TV. The app needs an account.
+- **Sync.** Watchlist, Continue Watching and recent searches match the website, both ways. It also starts without internet once signed in.
+- **Browse.** Banners, posters, details, seasons, cast and trailers from TMDB.
+- **Play.** Seven free films, such as *Sintel* and *His Girl Friday* (the list is in `Data.kt`), streamed by torrent or from their official host, and your own video files. Other titles have information and trailers only.
 
-First, you will need to run **Metro**, the JavaScript build tool for React Native.
+## Build
 
-To start the Metro dev server, run the following command from the root of your React Native project:
+You need the Android SDK (platform 36) and JDK 21.
 
-```sh
-# Using npm
-npm start
+1. Create `local.properties` with your SDK path and your own free [TMDB key](https://www.themoviedb.org/settings/api). Git ignores this file.
 
-# OR using Yarn
-yarn start
-```
+   ```properties
+   sdk.dir=/path/to/Android/sdk
+   TMDB_API_KEY=your_key
+   ```
 
-## Step 2: Build and run your app
+   The key ends up inside the APK, so do not share an APK built with yours. You can also leave it out and type it in the app's Settings.
 
-With Metro running, open a new terminal window/pane from the root of your React Native project, and use one of the following commands to build and run your Android or iOS app:
+2. Build and install:
 
-### Android
+   ```sh
+   ./gradlew assembleRelease
+   adb install -r app/build/outputs/apk/release/app-armeabi-v7a-release.apk   # most TVs
+   adb install -r app/build/outputs/apk/release/app-arm64-v8a-release.apk     # phones and 64-bit TVs
+   ```
 
-```sh
-# Using npm
-npm run android
+To test against another server, add `-Psite=http://localhost:3000`. Add `-Psuffix=.test` to install that build next to the normal app.
 
-# OR using Yarn
-yarn android
-```
+## Website side
 
-### iOS
+Linking uses `web-app/app/link-device` and `web-app/app/api/device-auth`.
 
-For iOS, remember to install CocoaPods dependencies (this only needs to be run on first clone or after updating native deps).
-
-The first time you create a new project, run the Ruby bundler to install CocoaPods itself:
-
-```sh
-bundle install
-```
-
-Then, and every time you update your native dependencies, run:
-
-```sh
-bundle exec pod install
-```
-
-For more information, please visit [CocoaPods Getting Started guide](https://guides.cocoapods.org/using/getting-started.html).
-
-```sh
-# Using npm
-npm run ios
-
-# OR using Yarn
-yarn ios
-```
-
-If everything is set up correctly, you should see your new app running in the Android Emulator, iOS Simulator, or your connected device.
-
-This is one way to run your app — you can also build it directly from Android Studio or Xcode.
-
-## Step 3: Modify your app
-
-Now that you have successfully run the app, let's make changes!
-
-Open `App.tsx` in your text editor of choice and make some changes. When you save, your app will automatically update and reflect these changes — this is powered by [Fast Refresh](https://reactnative.dev/docs/fast-refresh).
-
-When you want to forcefully reload, for example to reset the state of your app, you can perform a full reload:
-
-- **Android**: Press the <kbd>R</kbd> key twice or select **"Reload"** from the **Dev Menu**, accessed via <kbd>Ctrl</kbd> + <kbd>M</kbd> (Windows/Linux) or <kbd>Cmd ⌘</kbd> + <kbd>M</kbd> (macOS).
-- **iOS**: Press <kbd>R</kbd> in iOS Simulator.
-
-## Congratulations! :tada:
-
-You've successfully run and modified your React Native App. :partying_face:
-
-### Now what?
-
-- If you want to add this new React Native code to an existing application, check out the [Integration guide](https://reactnative.dev/docs/integration-with-existing-apps).
-- If you're curious to learn more about React Native, check out the [docs](https://reactnative.dev/docs/getting-started).
-
-# Troubleshooting
-
-If you're having issues getting the above steps to work, see the [Troubleshooting](https://reactnative.dev/docs/troubleshooting) page.
-
-# Learn More
-
-To learn more about React Native, take a look at the following resources:
-
-- [React Native Website](https://reactnative.dev) - learn more about React Native.
-- [Getting Started](https://reactnative.dev/docs/environment-setup) - an **overview** of React Native and how setup your environment.
-- [Learn the Basics](https://reactnative.dev/docs/getting-started) - a **guided tour** of the React Native **basics**.
-- [Blog](https://reactnative.dev/blog) - read the latest official React Native **Blog** posts.
-- [`@facebook/react-native`](https://github.com/facebook/react-native) - the Open Source; GitHub **repository** for React Native.
+This product uses the TMDB API but is not endorsed or certified by TMDB. The font is [Inter](https://rsms.me/inter/), under the licence in `app/src/main/assets/Inter-LICENSE.txt`.

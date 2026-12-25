@@ -31,8 +31,9 @@ function shouldRedirectMobile(request: NextRequest): boolean {
   const ua = request.headers.get('user-agent') ?? '';
   if (!MOBILE_UA_RE.test(ua)) return false;
   const { pathname } = request.nextUrl;
-  // Allow download page, auth pages, and all API / static routes through
+  // Allow download page, TV linking (opened from the QR code), auth pages, and all API / static routes through
   return !pathname.startsWith('/download') &&
+    !pathname.startsWith('/link-device') &&
     !pathname.startsWith('/sign-in') &&
     !pathname.startsWith('/sign-up') &&
     !pathname.startsWith('/api/');

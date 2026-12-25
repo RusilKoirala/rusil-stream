@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { forgetTvLink } from '@/lib/auth/after-sign-in';
 import { Tv, CheckCircle, XCircle, Loader2 } from 'lucide-react';
 
 type Status = 'idle' | 'loading' | 'success' | 'error';
@@ -9,6 +10,16 @@ export default function LinkDevicePage() {
   const [code, setCode] = useState('');
   const [status, setStatus] = useState<Status>('idle');
   const [message, setMessage] = useState('');
+
+  // The TV's QR code carries the code, so only the button is left to press.
+  // Linking still needs that press: opening someone else's link must not sign their TV in.
+  useEffect(() => {
+    const fromQr = new URLSearchParams(window.location.search).get('code') ?? '';
+    forgetTvLink();
+    // Read after mounting: the server does not know the address when it renders this page.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (/^\d{6}$/.test(fromQr)) setCode(fromQr);
+  }, []);
 
   const handleSubmit = useCallback(async (e: React.FormEvent) => {
     e.preventDefault();
@@ -69,7 +80,7 @@ export default function LinkDevicePage() {
             </div>
             <h2 className="text-2xl font-bold mb-2">Link a Device</h2>
             <p className="text-white/50 text-center text-sm leading-relaxed">
-              Enter the 6-digit code shown on your TV screen to link it to your account.
+              Check that this is the 6-digit code on your TV, then link it to your account. Only link a TV that is yours.
             </p>
           </div>
 

@@ -1,0 +1,2 @@
+-keep class com.frostwire.jlibtorrent.** { *; }
+-dontwarn com.frostwire.jlibtorrent.**

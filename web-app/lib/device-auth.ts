@@ -1,5 +1,5 @@
 import { getDatabase } from '@/lib/db';
-import { randomBytes } from 'crypto';
+import { randomBytes, randomInt } from 'crypto';
 
 /**
  * Device Code Authentication Utility
@@ -10,16 +10,21 @@ import { randomBytes } from 'crypto';
 
 export interface DeviceCode {
   _id?: string;
-  code: string;          // 6-digit numeric code
+  code?: string;         // 6-digit numeric code, removed once it has been used
   deviceToken: string;   // unique token for the device
   status: 'pending' | 'activated' | 'expired';
   userId: string | null; // linked Clerk user ID (set on activation)
   createdAt: Date;
-  expiresAt: Date;
+  expiresAt?: Date;      // removed on activation, otherwise the TTL index deletes linked devices
+  holdsToken?: boolean;  // the device already has its token, so the code never reveals it
 }
 
 const COLLECTION_NAME = 'deviceCodes';
 const CODE_EXPIRY_SECONDS = 600; // 10 minutes
+
+function isExpired(doc: DeviceCode): boolean {
+  return Boolean(doc.expiresAt && new Date() > doc.expiresAt);
+}
 
 async function getCollection() {
   const db = await getDatabase();
@@ -30,8 +35,7 @@ async function getCollection() {
  * Generate a random 6-digit numeric code (no leading zeros)
  */
 export function generateCode(): string {
-  const num = 100000 + Math.floor(Math.random() * 900000); // 100000-999999
-  return String(num);
+  return String(randomInt(100000, 1000000)); // 100000-999999
 }
 
 /**
@@ -43,8 +47,10 @@ export function generateDeviceToken(): string {
 
 /**
  * Create a new device code entry in the database
+ *
+ * @param holdsToken - The device keeps the token from the start and polls with it
  */
-export async function createDeviceCode(): Promise<{ code: string; deviceToken: string; expiresIn: number }> {
+export async function createDeviceCode(holdsToken = false): Promise<{ code: string; deviceToken: string; expiresIn: number }> {
   const collection = await getCollection();
 
   // Ensure TTL index exists (MongoDB will auto-delete expired documents)
@@ -64,6 +70,7 @@ export async function createDeviceCode(): Promise<{ code: string; deviceToken: s
     userId: null,
     createdAt: now,
     expiresAt,
+    ...(holdsToken && { holdsToken }),
   };
 
   await collection.insertOne(doc);
@@ -81,7 +88,7 @@ export async function findByCode(code: string): Promise<DeviceCode | null> {
   if (!doc) return null;
 
   // Check if expired
-  if (doc.status === 'pending' && new Date() > doc.expiresAt) {
+  if (doc.status === 'pending' && isExpired(doc)) {
     return { ...doc, status: 'expired' };
   }
 
@@ -112,16 +119,45 @@ export async function activateDeviceCode(code: string, userId: string): Promise<
     return { success: false, error: 'Code already activated' };
   }
 
-  if (new Date() > doc.expiresAt) {
+  if (isExpired(doc)) {
     return { success: false, error: 'Code has expired' };
   }
 
-  await collection.updateOne(
-    { code },
-    { $set: { status: 'activated', userId } }
+  // A device that holds its token is done with the code. Older TV apps still
+  // need it once, to collect their token (see claimDeviceToken).
+  const result = await collection.updateOne(
+    { code, status: 'pending' },
+    doc.holdsToken
+      ? { $set: { status: 'activated', userId }, $unset: { code: '', expiresAt: '' } }
+      : { $set: { status: 'activated', userId } }
   );
 
+  if (result.modifiedCount === 0) {
+    return { success: false, error: 'Code already activated' };
+  }
+
   return { success: true };
+}
+
+/**
+ * Hand an activated code's token to an older TV app, once. The code stops
+ * working afterwards and the device stays linked.
+ */
+export async function claimDeviceToken(code: string): Promise<string | null> {
+  const collection = await getCollection();
+  const doc = await collection.findOneAndUpdate(
+    { code, status: 'activated', holdsToken: { $ne: true } },
+    { $unset: { code: '', expiresAt: '' } }
+  );
+  return doc?.deviceToken ?? null;
+}
+
+/**
+ * Unlink a device, so its token stops working
+ */
+export async function removeDevice(token: string): Promise<void> {
+  const collection = await getCollection();
+  await collection.deleteOne({ deviceToken: token });
 }
 
 /**
