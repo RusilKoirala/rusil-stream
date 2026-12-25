@@ -48,7 +48,8 @@ The app is built around movie and TV content from external APIs, with the fronte
 /
 ├── web-app/   # Next.js web app
 ├── mobile/    # Expo React Native mobile app
-├── tv/        # React Native TV app
+├── tv/        # Android TV app (Kotlin, Jetpack Compose)
+├── tv-old/    # Previous React Native TV app
 └── APKS/      # Built APK files / testing artifacts
 ```
 
